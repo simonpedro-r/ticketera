@@ -4,88 +4,135 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mis tickets</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M2 7h28v6a3 3 0 0 0 0 6v6H2v-6a3 3 0 0 0 0-6z' fill='%2386dcca'/%3E%3Cpath d='M9 16l5 5 9-10' fill='none' stroke='%230d5f56' stroke-width='3.5'/%3E%3C/svg%3E">
 <style>
   :root {
     color-scheme: light dark;
-    --bg: light-dark(#e9eef0, #12191c);
-    --card: light-dark(#ffffff, #1c262a);
-    --ink: light-dark(#17252b, #e3ebee);
-    --muted: light-dark(#566970, #93a6ad);
-    --line: light-dark(#c9d4d8, #34434a);
-    --accent: light-dark(#0b6672, #6cc7d2);
-    --on-accent: light-dark(#ffffff, #0c1f23);
-    --stub: light-dark(#dce5e8, #29363b);
-    --doing: light-dark(#ffcf4a, #e2b232);
-    --urgent: light-dark(#b3261e, #ff9a90);
+    --bg: light-dark(#bce6dc, #0a1f1d);
+    --card: light-dark(#ffffff, #14322f);
+    --ink: light-dark(#0f3d38, #e2f5f1);
+    --muted: light-dark(#2f5d56, #97bdb6);
+    --line: light-dark(#7dbcae, #37605a);
+    --accent: light-dark(#0c6f64, #84e3d0);
+    --stub: light-dark(#7ed9c6, #236259);
+    --booth: light-dark(#86dcca, #17574e);
+    --yellow: #ffdc73;
+    --on-yellow: #2b2100;
+    --coral: #ffa38c;
+    --urgent: light-dark(#a8341b, #ffac98);
+    --mint: light-dark(#d3ebe5, #1b403b);
+    --stamp: light-dark(#0c7a6c, #84e3d0);
+    --shadow: light-dark(rgb(12 95 85 / .15), rgb(0 0 0 / .35));
+    /* Letra estrecha tipo boleto, ya incluida en el sistema */
+    --display: Bahnschrift, "DIN Alternate", "Roboto Condensed", sans-serif-condensed, "Segoe UI", sans-serif;
   }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
-  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.45 "Segoe UI", system-ui, sans-serif; }
-  main { max-width: 760px; margin: 0 auto; padding: 32px 16px 96px; }
-  header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin-bottom: 20px; }
-  h1 { margin: 0; font-size: 30px; letter-spacing: -.02em; }
-  #summary { color: var(--muted); }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 1080px; margin: 0 auto; padding: 24px 16px 96px; display: grid; gap: 28px; }
+  main > * { min-width: 0; }
   button, input, textarea { font: inherit; color: inherit; }
-  button { cursor: pointer; min-height: 38px; padding: 6px 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); }
-  button:hover { border-color: var(--accent); }
-  .primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 600; }
+  button { cursor: pointer; min-height: 40px; padding: 6px 16px; border: 1px solid var(--line); border-radius: 20px; background: transparent; transition: background .15s, border-color .15s; }
+  button:hover { border-color: currentColor; }
+  .primary { background: light-dark(#0d5f56, #84e3d0); color: light-dark(#ffffff, #0a2b27); border-color: transparent; font-weight: 600; }
+  .primary:hover { background: light-dark(#0a4c45, #a3eddd); }
   .danger { color: var(--urgent); }
   :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-  textarea, input[type=text], input[type=search] { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); }
+  textarea, input[type=text], input[type=search] { width: 100%; padding: 11px 14px; border: 1px solid var(--line); border-radius: 18px; background: var(--card); }
+  ::placeholder { color: var(--muted); opacity: 1; }
   textarea { display: block; resize: vertical; }
-  label.check { display: inline-flex; align-items: center; gap: 8px; min-height: 38px; cursor: pointer; }
-  input[type=checkbox] { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); cursor: pointer; }
-  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 10px; }
+  label.check { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; cursor: pointer; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 12px; }
   .hint { color: var(--muted); font-size: 14px; }
   .push { margin-left: auto; }
-  #search { margin-top: 28px; }
-
-  h2 { display: flex; align-items: center; gap: 8px; margin: 28px 0 10px; font-size: 18px; }
-  h2 span { color: var(--muted); font-weight: 400; }
-  h2 button { margin-left: auto; font-size: 14px; font-weight: 400; }
-  ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-
-  /* Cada ticket: talón numerado, línea perforada y cuerpo */
-  .ticket { display: flex; background: var(--card); border-radius: 8px; overflow: hidden; }
-  .stub { flex: 0 0 60px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 10px 0; background: var(--stub); border-right: 2px dashed var(--bg); font-size: 13px; font-variant-numeric: tabular-nums; cursor: pointer; }
-  .doing .stub { background: var(--doing); color: #2b2100; }
-  .body { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 10px 12px; }
-  .text { flex: 1 1 240px; min-width: 0; min-height: 0; padding: 4px 0; border: 0; background: none; text-align: left; overflow-wrap: anywhere; }
-  .text strong { font-weight: 600; }
-  .text small { display: block; margin-top: 2px; color: var(--muted); font-size: 14px; white-space: pre-wrap; }
-  .tag { display: block; color: var(--urgent); font-size: 13px; font-weight: 600; }
-  .done strong { text-decoration: line-through; text-decoration-thickness: 2px; font-weight: 400; color: var(--muted); }
-  .empty { padding: 18px; border: 1px dashed var(--line); border-radius: 8px; color: var(--muted); }
-
-  footer { margin-top: 40px; padding-top: 16px; border-top: 1px solid var(--line); }
-  dialog { width: min(520px, calc(100vw - 32px)); padding: 20px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink); }
-  dialog::backdrop { background: rgb(0 0 0 / .5); }
-  dialog h2 { margin-top: 0; }
   .field { display: block; margin-bottom: 14px; }
-  .field > span { display: block; margin-bottom: 4px; font-size: 14px; }
-  #toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; width: max-content; max-width: calc(100vw - 32px); padding: 10px 16px; border-radius: 8px; background: var(--ink); color: var(--bg); }
-  #toast button { min-height: 32px; background: transparent; border-color: currentColor; }
+  .field > span { display: block; margin-bottom: 6px; }
+
+  /* Casillas redondas, como el agujero de un boleto perforado */
+  input[type=checkbox] { appearance: none; flex: none; display: grid; place-items: center; width: 26px; height: 26px; margin: 0; border: 2px solid currentColor; border-radius: 50%; background: rgb(255 255 255 / .35); cursor: pointer; }
+  input[type=checkbox]:hover { background: rgb(255 255 255 / .65); }
+  input[type=checkbox]::after { content: ""; width: 6px; height: 11px; margin-top: -3px; border: solid currentColor; border-width: 0 3px 3px 0; transform: rotate(45deg) scale(0); transition: transform .15s; }
+  input[type=checkbox]:checked::after { transform: rotate(45deg) scale(1); }
+
+  /* Boleto grande para agregar. Son dos piezas redondeadas: donde se juntan
+     sus esquinas se forman las muescas, y el talón de abajo lleva el avance. */
+  #booth { filter: drop-shadow(0 10px 18px var(--shadow)); }
+  #add, #progress { background: var(--booth); border-radius: 28px; }
+  #add { padding: 26px 24px 22px; }
+  #progress { position: relative; padding: 20px 24px 24px; }
+  #progress::before { content: ""; position: absolute; top: -1px; left: 30px; right: 30px; border-top: 2px dashed light-dark(#3d9c8b, #4f9d90); }
+  h1 { margin: 0 0 16px; font: 700 40px/1 var(--display); letter-spacing: -.01em; }
+  #booth .hint { color: light-dark(#17524a, #c3e6df); margin: 14px 0 0; }
+  #booth textarea { border-color: transparent; }
+  #summary { font: 600 20px/1.2 var(--display); }
+  .bar { height: 14px; margin-top: 12px; padding: 3px; border-radius: 7px; background: light-dark(rgb(255 255 255 / .65), rgb(0 0 0 / .3)); }
+  #fill { height: 100%; width: 0; border-radius: 4px; background: light-dark(#0d7a6d, #84e3d0); transition: width .4s; }
+
+  h2 { display: flex; align-items: center; gap: 10px; min-height: 40px; margin: 22px 0 8px; font: 700 24px/1.1 var(--display); }
+  h2 span { color: var(--muted); font-weight: 400; }
+  h2 button { margin-left: auto; font: 15px "Segoe UI", system-ui, sans-serif; }
+  ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+
+  /* Cada ticket: talón y cuerpo son piezas redondeadas unidas por la línea perforada */
+  li { filter: drop-shadow(0 3px 6px var(--shadow)); }
+  .ticket { display: flex; min-height: 84px; }
+  .stub { flex: 0 0 78px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; border-radius: 22px; background: var(--stub); font: 600 16px/1 var(--display); cursor: pointer; }
+  .body { position: relative; flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 14px 18px; border-radius: 22px; background: var(--card); }
+  .body::before { content: ""; position: absolute; left: -1px; top: 20px; bottom: 20px; border-left: 2px dashed var(--line); }
+  .text { flex: 1 1 200px; min-width: 0; min-height: 0; padding: 4px; border: 0; border-radius: 10px; text-align: left; overflow-wrap: anywhere; }
+  .text strong { font-weight: 600; font-size: 17px; }
+  .text:hover strong { text-decoration: underline; text-underline-offset: 3px; }
+  .text small { display: block; margin-top: 2px; color: var(--muted); font-size: 14px; white-space: pre-wrap; }
+  .tag { display: block; color: var(--urgent); font-size: 14px; font-weight: 600; }
+  .urgent .stub { background: var(--coral); color: #3a0d00; }
+  .doing { --card: light-dark(#fff0bd, #37361f); --muted: light-dark(#5f4a00, #d9c98c); --line: light-dark(#c9a544, #7d6f3a); --urgent: light-dark(#8f230b, #ffa48b); }
+  .doing .stub { background: var(--yellow); color: var(--on-yellow); }
+  .doing.urgent .stub { background: var(--coral); color: #3a0d00; }
+  .done { --card: light-dark(#f2faf8, #112a27); }
+  .done .stub { background: var(--mint); }
+  .done .text strong { text-decoration: line-through; text-decoration-thickness: 2px; font-weight: 400; color: var(--muted); }
+  .done .text { flex-basis: 100px; }
+  .stamp { padding: 3px 9px; border: 2px solid var(--stamp); border-radius: 12px; color: var(--stamp); font: 700 17px/1.1 var(--display); transform: rotate(-7deg); }
+  .empty { margin: 22px 0 0; padding: 36px 24px; border: 2px dashed var(--line); border-radius: 24px; color: var(--muted); text-align: center; }
+
+  footer { margin-top: 40px; }
+  footer button { background: var(--card); }
+  dialog { width: min(520px, calc(100vw - 32px)); padding: 26px; border: 0; border-radius: 28px; background: var(--card); color: var(--ink); box-shadow: 0 20px 60px rgb(0 0 0 / .35); }
+  dialog::backdrop { background: rgb(5 40 36 / .55); }
+  dialog h2 { margin-top: 0; font-size: 28px; }
+  dialog textarea, dialog input[type=text] { background: var(--bg); }
+  #toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; width: max-content; max-width: calc(100vw - 32px); padding: 12px 20px; border-radius: 24px; background: var(--ink); color: var(--bg); box-shadow: 0 8px 24px var(--shadow); }
+  #toast button { min-height: 34px; border-color: currentColor; }
+
+  @media (min-width: 900px) {
+    main { grid-template-columns: 350px minmax(0, 1fr); gap: 44px; padding-top: 44px; align-items: start; }
+    #booth { position: sticky; top: 32px; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
 <body>
 <main>
-  <header>
-    <h1>Mis tickets</h1>
-    <span id="summary"></span>
-  </header>
-
-  <form id="add">
-    <label class="field" style="margin:0">
-      <span>¿Qué tienes que hacer?</span>
-      <textarea id="new" rows="3" placeholder="Llamar al dentista&#10;Pagar la luz"></textarea>
-    </label>
-    <div class="row">
-      <button class="primary">Agregar</button>
-      <label class="check"><input type="checkbox" id="new-urgent"> Urgente</label>
-      <span class="hint push">Cada línea es un ticket. Ctrl + Enter para agregar.</span>
+  <section id="booth">
+    <form id="add">
+      <h1>Mis tickets</h1>
+      <label class="field" style="margin:0">
+        <span>¿Qué tienes que hacer?</span>
+        <textarea id="new" rows="4" placeholder="Llamar al dentista&#10;Pagar la luz"></textarea>
+      </label>
+      <div class="row">
+        <button class="primary">Agregar</button>
+        <label class="check"><input type="checkbox" id="new-urgent"> Urgente</label>
+      </div>
+      <p class="hint">Cada línea es un ticket. También puedes agregar con Ctrl + Enter.</p>
+    </form>
+    <div id="progress">
+      <div id="summary"></div>
+      <div class="bar" aria-hidden="true"><div id="fill"></div></div>
     </div>
-  </form>
+  </section>
 
+  <div>
   <input type="search" id="search" placeholder="Buscar en tus tickets" aria-label="Buscar en tus tickets">
   <div id="lists"></div>
 
@@ -97,6 +144,7 @@
       <input type="file" id="file" accept=".json,application/json" hidden>
     </div>
   </footer>
+  </div>
 </main>
 
 <dialog id="editor" aria-labelledby="edit-heading">
@@ -161,10 +209,26 @@ function change(fn, message, canUndo = false) {
     toast('No se pudo guardar: el navegador no tiene espacio o bloquea el almacenamiento.');
     return false;
   }
+  const positions = new Map([...document.querySelectorAll('li')].map(li => [li.id, li.getBoundingClientRect()]));
   render();
+  animate(positions);
   if (message) toast(message, canUndo ? before : null);
   else { $('toast').hidden = true; undo = null; }
   return true;
+}
+
+// Desliza cada ticket desde donde estaba hasta su nuevo lugar; los nuevos aparecen.
+function animate(positions) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  for (const li of document.querySelectorAll('li')) {
+    const from = positions.get(li.id), to = li.getBoundingClientRect();
+    const dy = from ? from.top - to.top : 0;
+    if (from && !dy) continue;
+    li.animate(from
+      ? [{ transform: `translateY(${dy}px)` }, { transform: 'none' }]
+      : [{ opacity: 0, transform: 'translateY(-10px)' }, { opacity: 1, transform: 'none' }],
+      { duration: 320, easing: 'cubic-bezier(.2, .8, .2, 1)' });
+  }
 }
 
 function toast(message, before = null) {
@@ -207,9 +271,14 @@ function ticketView(t) {
     const move = el('button', { id: 'move-' + t.id, textContent: t.state === 'doing' ? 'Pausar' : 'Empezar' });
     move.onclick = () => setState(t.id, t.state === 'doing' ? 'todo' : 'doing');
     body.append(move);
+  } else {
+    const stamp = el('span', { className: 'stamp', textContent: 'Hecho' });
+    stamp.setAttribute('aria-hidden', 'true');
+    body.append(stamp);
   }
-  return el('li', { className: 'ticket ' + t.state },
-    el('label', { className: 'stub' }, check, '#' + t.id), body);
+  const urgent = t.urgent && t.state !== 'done' ? ' urgent' : '';
+  return el('li', { id: 'ticket-' + t.id }, el('div', { className: 'ticket ' + t.state + urgent },
+    el('label', { className: 'stub' }, check, '#' + t.id), body));
 }
 
 function render() {
@@ -217,8 +286,11 @@ function render() {
   const q = $('search').value.trim().toLocaleLowerCase('es');
   const matches = t => (t.title + '\n' + t.notes + '\n#' + t.id).toLocaleLowerCase('es').includes(q);
   const pending = db.tickets.filter(t => t.state !== 'done').length;
-  $('summary').textContent = db.tickets.length
-    ? `${pending} ${pending === 1 ? 'pendiente' : 'pendientes'}, ${db.tickets.length - pending} de ${db.tickets.length} tachados` : '';
+  const total = db.tickets.length, done = total - pending;
+  $('summary').textContent = !total ? 'Sin tickets todavía'
+    : !pending ? '¡Todo tachado!'
+    : `${pending} ${pending === 1 ? 'pendiente' : 'pendientes'}, ${done} de ${total} tachados`;
+  $('fill').style.width = total ? done / total * 100 + '%' : 0;
 
   const lists = $('lists');
   lists.replaceChildren();
@@ -239,7 +311,7 @@ function render() {
   if (!lists.children.length) {
     lists.append(el('p', { className: 'empty', textContent: q
       ? 'Ningún ticket coincide con la búsqueda.'
-      : 'Aún no hay tickets. Escribe o pega tu lista arriba, una cosa por línea.' }));
+      : 'Aún no hay tickets. Escribe o pega tu lista, una cosa por línea.' }));
   }
   if (focused) $(focused)?.focus({ preventScroll: true });
 }
