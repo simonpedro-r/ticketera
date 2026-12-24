@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mis tickets</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: light-dark(#e9eef0, #12191c);
+    --card: light-dark(#ffffff, #1c262a);
+    --ink: light-dark(#17252b, #e3ebee);
+    --muted: light-dark(#566970, #93a6ad);
+    --line: light-dark(#c9d4d8, #34434a);
+    --accent: light-dark(#0b6672, #6cc7d2);
+    --on-accent: light-dark(#ffffff, #0c1f23);
+    --stub: light-dark(#dce5e8, #29363b);
+    --doing: light-dark(#ffcf4a, #e2b232);
+    --urgent: light-dark(#b3261e, #ff9a90);
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.45 "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 16px 96px; }
+  header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin-bottom: 20px; }
+  h1 { margin: 0; font-size: 30px; letter-spacing: -.02em; }
+  #summary { color: var(--muted); }
+  button, input, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; min-height: 38px; padding: 6px 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); }
+  button:hover { border-color: var(--accent); }
+  .primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 600; }
+  .danger { color: var(--urgent); }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  textarea, input[type=text], input[type=search] { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); }
+  textarea { display: block; resize: vertical; }
+  label.check { display: inline-flex; align-items: center; gap: 8px; min-height: 38px; cursor: pointer; }
+  input[type=checkbox] { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 10px; }
+  .hint { color: var(--muted); font-size: 14px; }
+  .push { margin-left: auto; }
+  #search { margin-top: 28px; }
+
+  h2 { display: flex; align-items: center; gap: 8px; margin: 28px 0 10px; font-size: 18px; }
+  h2 span { color: var(--muted); font-weight: 400; }
+  h2 button { margin-left: auto; font-size: 14px; font-weight: 400; }
+  ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+
+  /* Cada ticket: talón numerado, línea perforada y cuerpo */
+  .ticket { display: flex; background: var(--card); border-radius: 8px; overflow: hidden; }
+  .stub { flex: 0 0 60px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 10px 0; background: var(--stub); border-right: 2px dashed var(--bg); font-size: 13px; font-variant-numeric: tabular-nums; cursor: pointer; }
+  .doing .stub { background: var(--doing); color: #2b2100; }
+  .body { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 10px 12px; }
+  .text { flex: 1 1 240px; min-width: 0; min-height: 0; padding: 4px 0; border: 0; background: none; text-align: left; overflow-wrap: anywhere; }
+  .text strong { font-weight: 600; }
+  .text small { display: block; margin-top: 2px; color: var(--muted); font-size: 14px; white-space: pre-wrap; }
+  .tag { display: block; color: var(--urgent); font-size: 13px; font-weight: 600; }
+  .done strong { text-decoration: line-through; text-decoration-thickness: 2px; font-weight: 400; color: var(--muted); }
+  .empty { padding: 18px; border: 1px dashed var(--line); border-radius: 8px; color: var(--muted); }
+
+  footer { margin-top: 40px; padding-top: 16px; border-top: 1px solid var(--line); }
+  dialog { width: min(520px, calc(100vw - 32px)); padding: 20px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink); }
+  dialog::backdrop { background: rgb(0 0 0 / .5); }
+  dialog h2 { margin-top: 0; }
+  .field { display: block; margin-bottom: 14px; }
+  .field > span { display: block; margin-bottom: 4px; font-size: 14px; }
+  #toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; width: max-content; max-width: calc(100vw - 32px); padding: 10px 16px; border-radius: 8px; background: var(--ink); color: var(--bg); }
+  #toast button { min-height: 32px; background: transparent; border-color: currentColor; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Mis tickets</h1>
+    <span id="summary"></span>
+  </header>
+
+  <form id="add">
+    <label class="field" style="margin:0">
+      <span>¿Qué tienes que hacer?</span>
+      <textarea id="new" rows="3" placeholder="Llamar al dentista&#10;Pagar la luz"></textarea>
+    </label>
+    <div class="row">
+      <button class="primary">Agregar</button>
+      <label class="check"><input type="checkbox" id="new-urgent"> Urgente</label>
+      <span class="hint push">Cada línea es un ticket. Ctrl + Enter para agregar.</span>
+    </div>
+  </form>
+
+  <input type="search" id="search" placeholder="Buscar en tus tickets" aria-label="Buscar en tus tickets">
+  <div id="lists"></div>
+
+  <footer>
+    <div class="hint">Los tickets se guardan solo en este navegador. Descarga una copia de vez en cuando.</div>
+    <div class="row">
+      <button id="export">Descargar copia</button>
+      <button id="import">Restaurar copia</button>
+      <input type="file" id="file" accept=".json,application/json" hidden>
+    </div>
+  </footer>
+</main>
+
+<dialog id="editor" aria-labelledby="edit-heading">
+  <form id="edit-form">
+    <h2 id="edit-heading"></h2>
+    <label class="field"><span>Ticket</span><input type="text" id="edit-title" required></label>
+    <label class="field"><span>Notas</span><textarea id="edit-notes" rows="5"></textarea></label>
+    <label class="check"><input type="checkbox" id="edit-urgent"> Urgente</label>
+    <div class="row">
+      <button class="primary">Guardar</button>
+      <button type="button" id="cancel">Cancelar</button>
+      <button type="button" id="delete" class="danger push">Eliminar</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast" role="status" hidden><span></span><button hidden>Deshacer</button></div>
+
+<script>
+const KEY = 'mis-tickets-v1';
+const $ = id => document.getElementById(id);
+const STATES = ['todo', 'doing', 'done'];
+let editing = null, toastTimer, undo = null, showDone = true;
+
+// Acepta solo datos con la forma esperada; lanza un error si no lo son.
+function parse(raw) {
+  const data = JSON.parse(raw);
+  if (!data || !Array.isArray(data.tickets)) throw new Error('formato');
+  const ids = new Set();
+  const tickets = data.tickets.map(t => {
+    if (!t || !Number.isSafeInteger(t.id) || t.id < 1 || ids.has(t.id) ||
+        typeof t.title !== 'string' || !STATES.includes(t.state)) throw new Error('formato');
+    ids.add(t.id);
+    return { id: t.id, title: t.title, notes: String(t.notes ?? ''), urgent: !!t.urgent,
+             state: t.state, doneAt: Number(t.doneAt) || null };
+  });
+  const top = tickets.reduce((m, t) => Math.max(m, t.id), 0);
+  return { next: Math.max(top + 1, Number.isSafeInteger(data.next) ? data.next : 1), tickets };
+}
+
+function load() {
+  const raw = localStorage.getItem(KEY);
+  if (!raw) return { next: 1, tickets: [] };
+  try { return parse(raw); }
+  catch {
+    // No perder datos ilegibles: se apartan antes de empezar de cero.
+    localStorage.setItem(KEY + '-danado-' + Date.now(), raw);
+    setTimeout(() => toast('No se pudieron leer los tickets guardados. Restaura una copia.'));
+    return { next: 1, tickets: [] };
+  }
+}
+let db = load();
+
+// Aplica un cambio, lo guarda y repinta. Si no se puede guardar, lo revierte.
+function change(fn, message, canUndo = false) {
+  const before = JSON.stringify(db);
+  fn();
+  try { localStorage.setItem(KEY, JSON.stringify(db)); }
+  catch {
+    db = JSON.parse(before);
+    render();
+    toast('No se pudo guardar: el navegador no tiene espacio o bloquea el almacenamiento.');
+    return false;
+  }
+  render();
+  if (message) toast(message, canUndo ? before : null);
+  else { $('toast').hidden = true; undo = null; }
+  return true;
+}
+
+function toast(message, before = null) {
+  clearTimeout(toastTimer);
+  undo = before;
+  const [text, button] = $('toast').children;
+  text.textContent = message;
+  button.hidden = !before;
+  $('toast').hidden = false;
+  toastTimer = setTimeout(() => { $('toast').hidden = true; undo = null; }, 7000);
+}
+
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+}
+
+function setState(id, state) {
+  change(() => {
+    const t = db.tickets.find(t => t.id === id);
+    t.state = state;
+    t.doneAt = state === 'done' ? Date.now() : null;
+  });
+}
+
+function ticketView(t) {
+  const check = el('input', { type: 'checkbox', checked: t.state === 'done', id: 'check-' + t.id });
+  check.setAttribute('aria-label', 'Hecho: ' + t.title);
+  check.onchange = () => setState(t.id, check.checked ? 'done' : 'todo');
+
+  const text = el('button', { className: 'text', id: 'text-' + t.id, title: 'Editar' });
+  if (t.urgent && t.state !== 'done') text.append(el('span', { className: 'tag', textContent: 'Urgente' }));
+  text.append(el('strong', { textContent: t.title }));
+  if (t.notes) text.append(el('small', { textContent: t.notes }));
+  text.onclick = () => openEditor(t.id);
+
+  const body = el('div', { className: 'body' }, text);
+  if (t.state !== 'done') {
+    const move = el('button', { id: 'move-' + t.id, textContent: t.state === 'doing' ? 'Pausar' : 'Empezar' });
+    move.onclick = () => setState(t.id, t.state === 'doing' ? 'todo' : 'doing');
+    body.append(move);
+  }
+  return el('li', { className: 'ticket ' + t.state },
+    el('label', { className: 'stub' }, check, '#' + t.id), body);
+}
+
+function render() {
+  const focused = document.activeElement?.id;
+  const q = $('search').value.trim().toLocaleLowerCase('es');
+  const matches = t => (t.title + '\n' + t.notes + '\n#' + t.id).toLocaleLowerCase('es').includes(q);
+  const pending = db.tickets.filter(t => t.state !== 'done').length;
+  $('summary').textContent = db.tickets.length
+    ? `${pending} ${pending === 1 ? 'pendiente' : 'pendientes'}, ${db.tickets.length - pending} de ${db.tickets.length} tachados` : '';
+
+  const lists = $('lists');
+  lists.replaceChildren();
+  for (const [state, name] of [['doing', 'Haciendo'], ['todo', 'Por hacer'], ['done', 'Hecho']]) {
+    const items = db.tickets.filter(t => t.state === state && matches(t))
+      .sort((a, b) => state === 'done' ? b.doneAt - a.doneAt : b.urgent - a.urgent || a.id - b.id);
+    if (!items.length) continue;
+    const heading = el('h2', {}, name, el('span', { textContent: items.length }));
+    const open = state !== 'done' || showDone || q;
+    if (state === 'done' && !q) {
+      const toggle = el('button', { id: 'toggle-done', textContent: showDone ? 'Ocultar' : 'Mostrar' });
+      toggle.onclick = () => { showDone = !showDone; render(); };
+      heading.append(toggle);
+    }
+    lists.append(heading);
+    if (open) lists.append(el('ul', {}, ...items.map(ticketView)));
+  }
+  if (!lists.children.length) {
+    lists.append(el('p', { className: 'empty', textContent: q
+      ? 'Ningún ticket coincide con la búsqueda.'
+      : 'Aún no hay tickets. Escribe o pega tu lista arriba, una cosa por línea.' }));
+  }
+  if (focused) $(focused)?.focus({ preventScroll: true });
+}
+
+function openEditor(id) {
+  const t = db.tickets.find(t => t.id === id);
+  editing = id;
+  $('edit-heading').textContent = 'Ticket #' + id;
+  $('edit-title').value = t.title;
+  $('edit-notes').value = t.notes;
+  $('edit-urgent').checked = t.urgent;
+  $('editor').showModal();
+}
+
+$('add').onsubmit = e => {
+  e.preventDefault();
+  // Quita viñetas y casillas al pegar listas ("- ", "* ", "[ ] "); "[x]" entra ya tachado.
+  const items = $('new').value.split('\n').map(line => {
+    const m = line.trim().match(/^(?:[-*•]\s+)?(?:\[([ xX]?)\]\s*)?(.*)$/);
+    return { title: m[2].trim(), done: /x/i.test(m[1] || '') };
+  }).filter(i => i.title);
+  if (!items.length) { $('new').focus(); return; }
+  const urgent = $('new-urgent').checked;
+  const ok = change(() => {
+    for (const i of items) db.tickets.push({ id: db.next++, title: i.title, notes: '', urgent,
+      state: i.done ? 'done' : 'todo', doneAt: i.done ? Date.now() : null });
+  }, items.length === 1 ? 'Ticket agregado' : items.length + ' tickets agregados');
+  if (ok) { $('new').value = ''; $('new-urgent').checked = false; }
+  $('new').focus();
+};
+$('new').onkeydown = e => {
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); $('add').requestSubmit(); }
+};
+$('search').oninput = render;
+
+$('edit-form').onsubmit = e => {
+  e.preventDefault();
+  const title = $('edit-title').value.trim();
+  if (!title) { $('edit-title').value = ''; $('edit-title').reportValidity(); return; }
+  const ok = change(() => Object.assign(db.tickets.find(t => t.id === editing),
+    { title, notes: $('edit-notes').value.trim(), urgent: $('edit-urgent').checked }));
+  if (ok) $('editor').close();
+};
+$('cancel').onclick = () => $('editor').close();
+$('delete').onclick = () => {
+  $('editor').close();
+  change(() => { db.tickets = db.tickets.filter(t => t.id !== editing); }, `Ticket #${editing} eliminado`, true);
+};
+$('toast').querySelector('button').onclick = () => {
+  const before = undo;
+  if (before) change(() => { db = JSON.parse(before); });
+};
+
+$('export').onclick = () => {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' }));
+  const d = new Date(), pad = n => String(n).padStart(2, '0');
+  el('a', { href: url, download: `tickets-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}.json` }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+$('import').onclick = () => $('file').click();
+$('file').onchange = async () => {
+  const file = $('file').files[0];
+  $('file').value = '';
+  if (!file) return;
+  let data;
+  try { data = parse(await file.text()); }
+  catch { toast('Ese archivo no es una copia de tickets válida. No se cambió nada.'); return; }
+  if (db.tickets.length && !confirm(`Esto reemplaza tus ${db.tickets.length} tickets actuales por los ${data.tickets.length} de la copia. ¿Continuar?`)) return;
+  change(() => { db = data; }, 'Copia restaurada', true);
+};
+
+// Mantiene sincronizadas varias pestañas abiertas.
+addEventListener('storage', e => {
+  if (e.key !== KEY && e.key !== null) return;
+  db = load();
+  $('toast').hidden = true; undo = null;
+  if ($('editor').open && !db.tickets.some(t => t.id === editing)) $('editor').close();
+  render();
+});
+
+render();
+</script>
+</body>
+</html>
