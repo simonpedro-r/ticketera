@@ -2,17 +2,9 @@
 
 Aplicación web de tickets para uso personal. Subes lo que tienes que hacer, lo vas revisando y lo vas tachando.
 
-Es un solo archivo HTML: no hay que instalar nada, no pide cuenta y funciona sin conexión.
+**[Abrir la ticketera](https://simonpedro-r.github.io/ticketera/)**
 
-## Cómo abrirla
-
-1. Descarga el proyecto con **Code > Download ZIP** y descomprímelo, o clónalo:
-
-   ```
-   git clone https://github.com/simonpedro-r/ticketera.git
-   ```
-
-2. Abre `index.html` con doble clic. Se abre en tu navegador.
+No hay que instalar nada. Puedes usarla sin cuenta, o entrar con Google para ver los mismos tickets en todos tus dispositivos.
 
 ## Cómo se usa
 
@@ -37,13 +29,36 @@ También puedes pegar listas con viñetas o casillas. Lo que venga con `[x]` ent
 
 ## Dónde se guardan los tickets
 
-Se guardan solo en el navegador donde abres la app (`localStorage`). No se envían a ningún servidor.
+**Sin cuenta:** solo en el navegador donde abres la app (`localStorage`). Si borras los datos del navegador, se pierden.
 
-- No se sincronizan entre dispositivos ni entre navegadores.
-- Si borras los datos del navegador, se pierden.
+**Con tu cuenta de Google:** en Firebase (Cloud Firestore), y se sincronizan entre tus dispositivos. Cada persona solo puede leer y cambiar sus propios tickets. Si te quedas sin conexión con la app abierta, los cambios se suben al reconectar.
 
-Usa **Descargar copia** de vez en cuando para guardar un respaldo `.json`. Con **Restaurar copia** lo recuperas o lo pasas a otro equipo; esto reemplaza los tickets que haya en ese momento.
+La primera vez que entras, el botón **Subir tickets de este navegador** pasa a tu cuenta los que ya tenías.
+
+Con **Descargar copia** guardas un respaldo `.json`. Con **Restaurar copia** lo recuperas; esto reemplaza los tickets que haya en ese momento.
+
+## Usar tu propia copia
+
+La configuración de Firebase está en la constante `FIREBASE` de `index.html`. Para usar tu propio proyecto:
+
+1. Crea un proyecto en Firebase, activa el acceso con Google y autoriza tu dominio.
+2. Crea una base de datos de Firestore y publica estas reglas:
+
+   ```
+   rules_version = '2';
+   service cloud.firestore {
+     match /databases/{database}/documents {
+       match /users/{uid}/{document=**} {
+         allow read, write: if request.auth != null && request.auth.uid == uid;
+       }
+     }
+   }
+   ```
+
+3. Cambia `FIREBASE` y `SITE` por los tuyos.
+
+Si abres `index.html` directamente desde tu computadora, funciona sin cuenta.
 
 ## Tecnología
 
-HTML, CSS y JavaScript, sin dependencias ni pasos de compilación. Todo el código está en `index.html`. Se adapta al celular y al modo claro u oscuro del sistema.
+HTML, CSS y JavaScript en un solo archivo, sin pasos de compilación. La cuenta y la sincronización usan el SDK web de Firebase. Se adapta al celular y al modo claro u oscuro del sistema.

@@ -93,6 +93,12 @@
   .done .text strong { text-decoration: line-through; text-decoration-thickness: 2px; font-weight: 400; color: var(--muted); }
   .done .text { flex-basis: 100px; }
   .stamp { padding: 3px 9px; border: 2px solid var(--stamp); border-radius: 12px; color: var(--stamp); font: 700 17px/1.1 var(--display); transform: rotate(-7deg); }
+  #account { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 14px; }
+  #account p { flex: 1 1 220px; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+  #account button, #account a { background: var(--card); }
+  #account a { display: inline-flex; align-items: center; min-height: 40px; padding: 6px 16px; border: 1px solid var(--line); border-radius: 20px; color: inherit; text-decoration: none; }
+  #account .primary { background: light-dark(#0d5f56, #84e3d0); }
+  button:disabled { opacity: .6; cursor: default; }
   .empty { margin: 22px 0 0; padding: 36px 24px; border: 2px dashed var(--line); border-radius: 24px; color: var(--muted); text-align: center; }
 
   footer { margin-top: 40px; }
@@ -133,11 +139,11 @@
   </section>
 
   <div>
+  <div id="account" role="status"></div>
   <input type="search" id="search" placeholder="Buscar en tus tickets" aria-label="Buscar en tus tickets">
   <div id="lists"></div>
 
   <footer>
-    <div class="hint">Los tickets se guardan solo en este navegador. Descarga una copia de vez en cuando.</div>
     <div class="row">
       <button id="export">Descargar copia</button>
       <button id="import">Restaurar copia</button>
@@ -165,30 +171,49 @@
 
 <script>
 const KEY = 'mis-tickets-v1';
+const ACCOUNT = 'mis-tickets-cuenta'; // indica que este navegador ya entró con una cuenta
+const SITE = 'https://simonpedro-r.github.io/ticketera/';
+const SDK = 'https://www.gstatic.com/firebasejs/13.5.1/firebase-';
+// Identifica el proyecto; no es secreta. El acceso lo limitan las reglas de Firestore.
+const FIREBASE = {
+  apiKey: 'AIzaSyDzitZnezbk70vm9gHxlWZjC9iOrgJ4hpo',
+  authDomain: 'tickets-ab351.firebaseapp.com',
+  projectId: 'tickets-ab351',
+  appId: '1:461507877220:web:b9cd60893a1ba8273e0271',
+};
 const $ = id => document.getElementById(id);
 const STATES = ['todo', 'doing', 'done'];
 let editing = null, toastTimer, undo = null, showDone = true;
+
+const newKey = () => [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(16).padStart(2, '0')).join('');
+
+// `key` identifica al ticket en todos los dispositivos; `id` es el número visible.
+function clean(t) {
+  if (!t || !Number.isSafeInteger(t.id) || t.id < 1 || typeof t.title !== 'string' ||
+      !STATES.includes(t.state)) throw new Error('formato');
+  return { key: typeof t.key === 'string' && /^[\w-]{1,64}$/.test(t.key) ? t.key : newKey(), id: t.id, title: t.title,
+           notes: String(t.notes ?? ''), urgent: !!t.urgent, state: t.state, doneAt: Number(t.doneAt) || null };
+}
+const nextId = tickets => tickets.reduce((m, t) => Math.max(m, t.id), 0) + 1;
 
 // Acepta solo datos con la forma esperada; lanza un error si no lo son.
 function parse(raw) {
   const data = JSON.parse(raw);
   if (!data || !Array.isArray(data.tickets)) throw new Error('formato');
-  const ids = new Set();
-  const tickets = data.tickets.map(t => {
-    if (!t || !Number.isSafeInteger(t.id) || t.id < 1 || ids.has(t.id) ||
-        typeof t.title !== 'string' || !STATES.includes(t.state)) throw new Error('formato');
-    ids.add(t.id);
-    return { id: t.id, title: t.title, notes: String(t.notes ?? ''), urgent: !!t.urgent,
-             state: t.state, doneAt: Number(t.doneAt) || null };
-  });
-  const top = tickets.reduce((m, t) => Math.max(m, t.id), 0);
-  return { next: Math.max(top + 1, Number.isSafeInteger(data.next) ? data.next : 1), tickets };
+  const tickets = data.tickets.map(clean);
+  if (new Set(tickets.map(t => t.key)).size !== tickets.length) throw new Error('formato');
+  return { next: Math.max(nextId(tickets), Number.isSafeInteger(data.next) ? data.next : 1), tickets };
 }
 
 function load() {
   const raw = localStorage.getItem(KEY);
   if (!raw) return { next: 1, tickets: [] };
-  try { return parse(raw); }
+  try {
+    const data = parse(raw);
+    // Fija la clave de los tickets creados antes de que existieran las cuentas.
+    if (JSON.parse(raw).tickets.some(t => !t.key)) localStorage.setItem(KEY, JSON.stringify(data));
+    return data;
+  }
   catch {
     // No perder datos ilegibles: se apartan antes de empezar de cero.
     localStorage.setItem(KEY + '-danado-' + Date.now(), raw);
@@ -198,21 +223,199 @@ function load() {
 }
 let db = load();
 
+// --- Cuenta y nube ---
+let fb = null;      // módulos de Firebase ya cargados
+let cloud = null;   // sesión abierta: { user, tickets, status }
+let locked = !!localStorage.getItem(ACCOUNT) && location.protocol !== 'file:'; // esperando los tickets de la cuenta
+let accountState = location.protocol === 'file:' ? 'file' : 'connecting';
+let accountError = '';
+
+// Diferencia entre dos listas: qué tickets escribir y cuáles borrar.
+function diff(before, after) {
+  const old = new Map(before.map(t => [t.key, JSON.stringify(clean(t))]));
+  const keep = new Set(after.map(t => t.key));
+  return { set: after.map(clean).filter(t => old.get(t.key) !== JSON.stringify(t)),
+           remove: [...old.keys()].filter(k => !keep.has(k)) };
+}
+
+// Envía los cambios a la cuenta. Sin conexión quedan en cola y se suben al reconectar.
+function push({ set, remove }) {
+  const { doc, writeBatch } = fb.store;
+  const ops = [...set.map(t => b => b.set(doc(cloud.tickets, t.key), t)),
+               ...remove.map(k => b => b.delete(doc(cloud.tickets, k)))];
+  const commits = [];
+  for (let i = 0; i < ops.length; i += 400) {
+    const batch = writeBatch(fb.db);
+    ops.slice(i, i + 400).forEach(op => op(batch));
+    commits.push(batch.commit());
+  }
+  const saved = Promise.all(commits);
+  saved.catch(e => { console.error(e); toast('Tu cuenta no aceptó el último cambio y se deshizo. Inténtalo de nuevo.'); });
+  return saved;
+}
+
+async function connect() {
+  accountState = 'connecting';
+  renderAccount();
+  try {
+    const [app, auth, store] = await Promise.all(['app', 'auth', 'firestore'].map(m => import(SDK + m + '.js')));
+    const instance = app.initializeApp(FIREBASE);
+    fb = { auth, store, session: auth.getAuth(instance),
+      db: store.initializeFirestore(instance, { localCache: store.persistentLocalCache({ tabManager: store.persistentMultipleTabManager() }) }) };
+    fb.session.languageCode = 'es';
+    auth.onAuthStateChanged(fb.session, user => user ? openAccount(user) : closeAccount());
+  } catch (e) {
+    console.error(e);
+    accountState = 'offline';
+    renderAccount();
+    render();
+  }
+}
+
+function closeAccount() {
+  cloud?.stop?.();
+  cloud = null;
+  localStorage.removeItem(ACCOUNT);
+  locked = false;
+  accountState = 'out';
+  replaceDb(load());
+  renderAccount();
+}
+
+function openAccount(user) {
+  if (cloud?.user.uid === user.uid) return;
+  cloud?.stop?.();
+  localStorage.setItem(ACCOUNT, '1');
+  locked = true;
+  accountState = 'in';
+  const { collection, onSnapshot } = fb.store;
+  cloud = { user, status: 'loading', tickets: collection(fb.db, 'users', user.uid, 'tickets') };
+  replaceDb({ next: 1, tickets: [] });
+  renderAccount();
+  cloud.stop = onSnapshot(cloud.tickets, { includeMetadataChanges: true }, snap => {
+    const { fromCache, hasPendingWrites } = snap.metadata;
+    cloud.status = fromCache ? 'offline' : hasPendingWrites ? 'saving' : 'saved';
+    // Una lista vacía sin conexión puede ser solo que aún no se ha descargado.
+    if (locked && !(fromCache && snap.empty)) locked = false;
+    if (!locked) {
+      const tickets = snap.docs.flatMap(d => { try { return [clean({ ...d.data(), key: d.id })]; } catch { return []; } });
+      replaceDb({ next: Math.max(db.next, nextId(tickets)), tickets });
+    }
+    renderAccount();
+  }, e => {
+    console.error(e);
+    locked = true;
+    accountState = 'error';
+    accountError = e.code === 'permission-denied'
+      ? 'Firebase no dio acceso a tus tickets. Revisa que las reglas de Firestore estén publicadas.'
+      : 'No se pudieron cargar los tickets de tu cuenta.';
+    replaceDb({ next: 1, tickets: [] });
+    renderAccount();
+  });
+}
+
+// Muestra una lista que llega de fuera (la cuenta u otra pestaña) si es distinta.
+function replaceDb(data) {
+  const flat = d => JSON.stringify(d.tickets.map(clean).sort((a, b) => a.key < b.key ? -1 : 1));
+  const same = flat(db) === flat(data);
+  db = data;
+  if ($('editor').open && !db.tickets.some(t => t.key === editing)) $('editor').close();
+  if (same) { if (locked || $('loading')) render(); return; }
+  const positions = place();
+  render();
+  animate(positions);
+}
+
+function renderAccount() {
+  const box = $('account');
+  const button = (label, onclick, className = '') => el('button', { textContent: label, onclick, className });
+  const say = text => el('p', { textContent: text });
+  const nodes = {
+    file: () => [say('Estos tickets están solo en este navegador. Para verlos en todos tus dispositivos, usa la versión en línea.'),
+      el('a', { href: SITE, textContent: 'Abrir en línea' })],
+    connecting: () => [say(locked ? 'Conectando con tu cuenta…' : 'Tus tickets se guardan en este navegador.')],
+    offline: () => [say(locked ? 'No se pudo conectar con tu cuenta. Revisa tu conexión.' : 'Tus tickets se guardan solo en este navegador. No se pudo conectar con Google.'),
+      button('Reintentar', () => location.reload())],
+    out: () => [say('Tus tickets se guardan solo en este navegador. Entra para verlos en todos tus dispositivos.'),
+      button('Entrar con Google', signIn, 'primary')],
+    error: () => [say(accountError), button('Reintentar', () => location.reload()), button('Salir', signOut)],
+    in: () => {
+      const status = { loading: 'Cargando tus tickets', saving: 'Guardando', saved: 'Guardado en tu cuenta',
+        offline: locked ? 'Sin conexión, tus tickets aparecerán al reconectar' : 'Sin conexión, los cambios se subirán al reconectar' }[cloud.status];
+      const out = [say(`${status} (${cloud.user.email})`)];
+      const local = locked ? 0 : load().tickets.length;
+      if (local) out.push(button(local === 1 ? 'Subir 1 ticket de este navegador' : `Subir ${local} tickets de este navegador`, uploadLocal, 'primary'));
+      out.push(button('Salir', signOut));
+      return out;
+    },
+  }[accountState]();
+  // Solo se repinta si cambió algo, para no perder el foco ni repetir avisos al lector de pantalla.
+  if (box.textContent !== nodes.map(n => n.textContent).join('')) box.replaceChildren(...nodes);
+}
+
+async function signIn() {
+  const provider = new fb.auth.GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
+  try { await fb.auth.signInWithPopup(fb.session, provider); }
+  catch (e) {
+    if (['auth/popup-closed-by-user', 'auth/cancelled-popup-request'].includes(e.code)) return;
+    console.error(e);
+    toast(e.code === 'auth/popup-blocked' ? 'El navegador bloqueó la ventana de Google. Permite las ventanas emergentes e inténtalo de nuevo.'
+      : e.code === 'auth/network-request-failed' ? 'No hay conexión con Google. Inténtalo de nuevo.'
+      : `No se pudo entrar con Google (${e.code || 'error desconocido'}).`);
+  }
+}
+
+async function signOut() {
+  const { waitForPendingWrites, terminate, clearIndexedDbPersistence } = fb.store;
+  if (accountState === 'in') {
+    const saved = await Promise.race([waitForPendingWrites(fb.db).then(() => true, () => false),
+      new Promise(done => setTimeout(done, 5000, false))]);
+    if (!saved) { toast('Hay cambios sin subir. Conéctate a internet antes de salir para no perderlos.'); return; }
+  }
+  cloud?.stop?.();
+  await fb.auth.signOut(fb.session);
+  // Borra la copia de la cuenta guardada en este dispositivo.
+  try { await terminate(fb.db); await clearIndexedDbPersistence(fb.db); } catch (e) { console.warn(e); }
+  location.reload();
+}
+
+// Pasa a la cuenta los tickets de este navegador; solo los quita de aquí cuando ya están guardados.
+async function uploadLocal() {
+  const local = load().tickets, have = new Set(db.tickets.map(t => t.key)), used = new Set(db.tickets.map(t => t.id));
+  const ok = change(() => {
+    db.next = Math.max(db.next, nextId(local));
+    for (const t of local) if (!have.has(t.key)) db.tickets.push(used.has(t.id) ? { ...t, id: db.next++ } : t);
+  }, 'Subiendo los tickets a tu cuenta');
+  if (!ok) return;
+  try { await lastSave; } catch { return; }
+  localStorage.removeItem(KEY);
+  renderAccount();
+  toast('Tus tickets ya están en tu cuenta');
+}
+
+const place = () => new Map([...document.querySelectorAll('li')].map(li => [li.id, li.getBoundingClientRect()]));
+let lastSave = Promise.resolve();
+
 // Aplica un cambio, lo guarda y repinta. Si no se puede guardar, lo revierte.
 function change(fn, message, canUndo = false) {
+  if (locked) { toast('Espera a que carguen los tickets de tu cuenta.'); return false; }
   const before = JSON.stringify(db);
   fn();
-  try { localStorage.setItem(KEY, JSON.stringify(db)); }
+  const old = JSON.parse(before);
+  if (cloud) lastSave = push(diff(old.tickets, db.tickets));
+  else try { localStorage.setItem(KEY, JSON.stringify(db)); }
   catch {
-    db = JSON.parse(before);
+    db = old;
     render();
     toast('No se pudo guardar: el navegador no tiene espacio o bloquea el almacenamiento.');
     return false;
   }
-  const positions = new Map([...document.querySelectorAll('li')].map(li => [li.id, li.getBoundingClientRect()]));
+  const positions = place();
   render();
   animate(positions);
-  if (message) toast(message, canUndo ? before : null);
+  // Deshacer revierte solo lo que tocó este cambio, no lo que llegue de otros dispositivos.
+  if (message) toast(message, canUndo ? diff(db.tickets, old.tickets) : null);
   else { $('toast').hidden = true; undo = null; }
   return true;
 }
@@ -247,29 +450,29 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
-function setState(id, state) {
+function setState(key, state) {
   change(() => {
-    const t = db.tickets.find(t => t.id === id);
+    const t = db.tickets.find(t => t.key === key);
     t.state = state;
     t.doneAt = state === 'done' ? Date.now() : null;
   });
 }
 
 function ticketView(t) {
-  const check = el('input', { type: 'checkbox', checked: t.state === 'done', id: 'check-' + t.id });
+  const check = el('input', { type: 'checkbox', checked: t.state === 'done', id: 'check-' + t.key });
   check.setAttribute('aria-label', 'Hecho: ' + t.title);
-  check.onchange = () => setState(t.id, check.checked ? 'done' : 'todo');
+  check.onchange = () => setState(t.key, check.checked ? 'done' : 'todo');
 
-  const text = el('button', { className: 'text', id: 'text-' + t.id, title: 'Editar' });
+  const text = el('button', { className: 'text', id: 'text-' + t.key, title: 'Editar' });
   if (t.urgent && t.state !== 'done') text.append(el('span', { className: 'tag', textContent: 'Urgente' }));
   text.append(el('strong', { textContent: t.title }));
   if (t.notes) text.append(el('small', { textContent: t.notes }));
-  text.onclick = () => openEditor(t.id);
+  text.onclick = () => openEditor(t.key);
 
   const body = el('div', { className: 'body' }, text);
   if (t.state !== 'done') {
-    const move = el('button', { id: 'move-' + t.id, textContent: t.state === 'doing' ? 'Pausar' : 'Empezar' });
-    move.onclick = () => setState(t.id, t.state === 'doing' ? 'todo' : 'doing');
+    const move = el('button', { id: 'move-' + t.key, textContent: t.state === 'doing' ? 'Pausar' : 'Empezar' });
+    move.onclick = () => setState(t.key, t.state === 'doing' ? 'todo' : 'doing');
     body.append(move);
   } else {
     const stamp = el('span', { className: 'stamp', textContent: 'Hecho' });
@@ -277,7 +480,7 @@ function ticketView(t) {
     body.append(stamp);
   }
   const urgent = t.urgent && t.state !== 'done' ? ' urgent' : '';
-  return el('li', { id: 'ticket-' + t.id }, el('div', { className: 'ticket ' + t.state + urgent },
+  return el('li', { id: 'ticket-' + t.key }, el('div', { className: 'ticket ' + t.state + urgent },
     el('label', { className: 'stub' }, check, '#' + t.id), body));
 }
 
@@ -294,6 +497,12 @@ function render() {
 
   const lists = $('lists');
   lists.replaceChildren();
+  if (locked) {
+    $('summary').textContent = 'Tus tickets';
+    lists.append(el('p', { id: 'loading', className: 'empty', textContent: ['error', 'offline'].includes(accountState)
+      ? 'Tus tickets no están disponibles ahora.' : 'Cargando tus tickets…' }));
+    return;
+  }
   for (const [state, name] of [['doing', 'Haciendo'], ['todo', 'Por hacer'], ['done', 'Hecho']]) {
     const items = db.tickets.filter(t => t.state === state && matches(t))
       .sort((a, b) => state === 'done' ? b.doneAt - a.doneAt : b.urgent - a.urgent || a.id - b.id);
@@ -316,10 +525,10 @@ function render() {
   if (focused) $(focused)?.focus({ preventScroll: true });
 }
 
-function openEditor(id) {
-  const t = db.tickets.find(t => t.id === id);
-  editing = id;
-  $('edit-heading').textContent = 'Ticket #' + id;
+function openEditor(key) {
+  const t = db.tickets.find(t => t.key === key);
+  editing = key;
+  $('edit-heading').textContent = 'Ticket #' + t.id;
   $('edit-title').value = t.title;
   $('edit-notes').value = t.notes;
   $('edit-urgent').checked = t.urgent;
@@ -336,7 +545,7 @@ $('add').onsubmit = e => {
   if (!items.length) { $('new').focus(); return; }
   const urgent = $('new-urgent').checked;
   const ok = change(() => {
-    for (const i of items) db.tickets.push({ id: db.next++, title: i.title, notes: '', urgent,
+    for (const i of items) db.tickets.push({ key: newKey(), id: db.next++, title: i.title, notes: '', urgent,
       state: i.done ? 'done' : 'todo', doneAt: i.done ? Date.now() : null });
   }, items.length === 1 ? 'Ticket agregado' : items.length + ' tickets agregados');
   if (ok) { $('new').value = ''; $('new-urgent').checked = false; }
@@ -351,27 +560,31 @@ $('edit-form').onsubmit = e => {
   e.preventDefault();
   const title = $('edit-title').value.trim();
   if (!title) { $('edit-title').value = ''; $('edit-title').reportValidity(); return; }
-  const ok = change(() => Object.assign(db.tickets.find(t => t.id === editing),
+  const ok = change(() => Object.assign(db.tickets.find(t => t.key === editing),
     { title, notes: $('edit-notes').value.trim(), urgent: $('edit-urgent').checked }));
   if (ok) $('editor').close();
 };
 $('cancel').onclick = () => $('editor').close();
 $('delete').onclick = () => {
   $('editor').close();
-  change(() => { db.tickets = db.tickets.filter(t => t.id !== editing); }, `Ticket #${editing} eliminado`, true);
+  const { id } = db.tickets.find(t => t.key === editing);
+  change(() => { db.tickets = db.tickets.filter(t => t.key !== editing); }, `Ticket #${id} eliminado`, true);
 };
 $('toast').querySelector('button').onclick = () => {
-  const before = undo;
-  if (before) change(() => { db = JSON.parse(before); });
+  const back = undo;
+  if (!back) return;
+  const touched = new Set([...back.remove, ...back.set.map(t => t.key)]);
+  change(() => { db.tickets = [...db.tickets.filter(t => !touched.has(t.key)), ...back.set]; });
 };
 
 $('export').onclick = () => {
+  if (locked) { toast('Espera a que carguen los tickets de tu cuenta.'); return; }
   const url = URL.createObjectURL(new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' }));
   const d = new Date(), pad = n => String(n).padStart(2, '0');
   el('a', { href: url, download: `tickets-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}.json` }).click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
-$('import').onclick = () => $('file').click();
+$('import').onclick = () => { if (!locked) $('file').click(); };
 $('file').onchange = async () => {
   const file = $('file').files[0];
   $('file').value = '';
@@ -386,13 +599,14 @@ $('file').onchange = async () => {
 // Mantiene sincronizadas varias pestañas abiertas.
 addEventListener('storage', e => {
   if (e.key !== KEY && e.key !== null) return;
-  db = load();
+  if (cloud || locked) { if (accountState === 'in') renderAccount(); return; }
   $('toast').hidden = true; undo = null;
-  if ($('editor').open && !db.tickets.some(t => t.id === editing)) $('editor').close();
-  render();
+  replaceDb(load());
 });
 
 render();
+renderAccount();
+if (accountState !== 'file') connect();
 </script>
 </body>
 </html>
